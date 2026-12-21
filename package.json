@@ -13,7 +13,7 @@
     "lint": "eslint src __tests__"
   },
   "devDependencies": {
-    "@vercel/ncc": "^0.45.0",
+    "@vercel/ncc": "^0.45.1",
     "jest": "^30.5.2"
   },
   "jest": {
