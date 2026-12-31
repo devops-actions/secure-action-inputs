@@ -49,7 +49,7 @@ jobs:
       pull-requests: write   # required for post-comment
     steps:
       - name: Scan event payload for attack vectors
-        uses: devops-actions/secure-action-inputs@v1
+        uses: devops-actions/secure-action-inputs@v2.0.1
 ```
 
 ### Inputs
@@ -59,6 +59,59 @@ jobs:
 | `show-context` | `true` | Show a collapsible context snippet for each finding — the surrounding lines where the issue was detected, with the matched line highlighted. Set to `false` to show only the finding summary table. |
 | `post-comment` | `true` | Post (or update) a scan-results comment on the pull request or issue that triggered the workflow. The action checks for write access first and silently skips if unavailable. Set to `false` to disable. |
 | `github-token` | `${{ github.token }}` | Token used to post the comment. Must have `issues: write` and `pull-requests: write` permissions for the comment feature to work. |
+| `ignore` | _(empty)_ | Findings to ignore, one entry per line. See [Ignoring findings](#ignoring-findings). Needs the next release after v2.0.1. |
+
+### Outputs
+
+The outputs are not in v2.0.1; they need the next release.
+
+| Output | Description |
+|--------|-------------|
+| `findings-count` | Total number of findings: blocking plus warning. Ignored findings are not counted. |
+| `blocking-count` | Number of blocking findings. |
+| `warning-count` | Number of warnings. |
+| `ignored-count` | Number of findings suppressed by the `ignore` input. |
+| `highest-severity` | `blocking`, `warning` or `none`. It is `unknown`, with all counts `0`, when the event payload could not be read or scanned. |
+
+The outputs are also set when the step fails. They only contain numbers and these fixed words, never text from the event. To read them after a failed scan, let the next step run with `if: always()`:
+
+```yaml
+      - name: Scan event payload for attack vectors
+        id: scan
+        uses: devops-actions/secure-action-inputs@v2.0.1 # change to the next release
+
+      - name: Report the result
+        if: always()
+        env:
+          BLOCKING: ${{ steps.scan.outputs.blocking-count }}
+          HIGHEST: ${{ steps.scan.outputs.highest-severity }}
+        run: echo "$BLOCKING blocking finding(s), highest severity $HIGHEST"
+```
+
+### Ignoring findings
+
+This needs the next release after v2.0.1. Use the `ignore` input for known false positives. Nothing is ignored by default.
+
+```yaml
+      - name: Scan event payload for attack vectors
+        uses: devops-actions/secure-action-inputs@v2.0.1 # change to the next release
+        with:
+          ignore: |
+            # one rule in one field (preferred, as it is the narrowest)
+            rule:homoglyph field:pull_request.title
+            # one rule in every commit message
+            rule:path_traversal field:commits[*].message
+            # every rule in one field
+            field:pull_request.milestone.description
+            # one rule in every field
+            rule:template_injection
+```
+
+- Rules: `hidden_unicode`, `bidi_attack`, `shell_injection`, `path_traversal`, `script_injection`, `homoglyph`, `template_injection` and `prompt_injection`. These are the names in the "Attack Type" column of the report.
+- Fields: the exact path from the "Field" column of the report. Fields below it are not included. `[*]` matches any array index.
+- An unknown rule or a malformed line fails the step. The scan still runs, without ignoring anything.
+- A field path cannot be checked for typos, because the fields differ per event. The report lists every entry with the number of findings it ignored, so an entry that never matches shows `0`.
+- An ignored finding does not fail the step, so keep entries as narrow as possible. Never build this value from event data such as `${{ github.event.pull_request.title }}`: that lets the author of the event switch off the checks.
 
 ### Recommended: scan before using event data in shell
 
@@ -70,7 +123,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Scan event payload for attack vectors
-        uses: devops-actions/secure-action-inputs@v1
+        uses: devops-actions/secure-action-inputs@v2.0.1
 
       - name: Checkout
         uses: actions/checkout@v4
