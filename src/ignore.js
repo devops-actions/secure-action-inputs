@@ -61,7 +61,7 @@ function parseIgnoreList(input, knownRules) {
  */
 function fieldMatches(pattern, path) {
   const source = pattern
-    .replace(/[.[\]*]/g, '\\$&')
+    .replace(/[\\.[\]*]/g, '\\$&')
     .replace(/\\\[\\\*\\\]/g, '\\[\\d+\\]');
   return new RegExp(`^${source}$`).test(path);
 }
