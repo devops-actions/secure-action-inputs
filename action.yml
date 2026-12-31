@@ -28,6 +28,25 @@ inputs:
       post-comment feature to work.
     required: false
     default: ${{ github.token }}
+  ignore:
+    description: >
+      Findings to ignore, one entry per line: 'rule:<name>', 'field:<path>', or both on one line
+      to ignore a rule in one field only. Use '[*]' in a path for any array index. Lines that
+      start with '#' are comments. Unknown rule names and malformed entries fail the step.
+      Never build this value from event data. Empty by default: nothing is ignored.
+    required: false
+    default: ''
+outputs:
+  findings-count:
+    description: 'Total number of findings (blocking and warning), without ignored findings.'
+  blocking-count:
+    description: 'Number of blocking findings. The step fails when this is higher than 0.'
+  warning-count:
+    description: 'Number of warning findings.'
+  ignored-count:
+    description: "Number of findings suppressed by the 'ignore' input."
+  highest-severity:
+    description: "'blocking', 'warning' or 'none', or 'unknown' when the payload could not be scanned."
 runs:
   using: 'node24'
   main: 'dist/index.js'

@@ -3,6 +3,7 @@
 const fs = require('fs');
 const https = require('https');
 const { scanValue, scanString, SEVERITY } = require('./scanner');
+const { parseIgnoreList, applyIgnoreList } = require('./ignore');
 
 /**
  * GitHub Actions workflow commands implemented without external dependencies.
@@ -42,6 +43,54 @@ function getBooleanInput(name, defaultValue = false) {
 function getInput(name, defaultValue = '') {
   const envName = `INPUT_${name.replace(/ /g, '_').toUpperCase()}`;
   return (process.env[envName] || defaultValue).trim();
+}
+
+/**
+ * Escapes a message for use in a workflow command, so it stays on one line and
+ * cannot start another command.
+ * @param {string} text - The message.
+ * @returns {string}
+ */
+function escapeCommand(text) {
+  return text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+}
+
+/**
+ * Counts the individual results per severity.
+ * @param {Array} findings - Array of { path, results, value } finding objects.
+ * @returns {{blocking: number, warnings: number}}
+ */
+function countFindings(findings) {
+  const results = findings.flatMap((f) => f.results);
+  const warnings = results.filter((r) => r.severity === SEVERITY.WARNING).length;
+  return { blocking: results.length - warnings, warnings };
+}
+
+/**
+ * Writes the action outputs. Only numbers and fixed words are written: event
+ * content is untrusted and must never reach an output.
+ * @param {{blocking: number, warnings: number, ignored: number}|null} counts -
+ *   Scan totals, or null when the payload could not be scanned.
+ */
+function setOutputs(counts) {
+  const outputFile = process.env.GITHUB_OUTPUT;
+  if (!outputFile) return;
+  const { blocking, warnings, ignored } = counts || { blocking: 0, warnings: 0, ignored: 0 };
+  let highest = 'none';
+  if (!counts) highest = 'unknown';
+  else if (blocking > 0) highest = SEVERITY.BLOCKING;
+  else if (warnings > 0) highest = SEVERITY.WARNING;
+  fs.appendFileSync(
+    outputFile,
+    [
+      `findings-count=${blocking + warnings}`,
+      `blocking-count=${blocking}`,
+      `warning-count=${warnings}`,
+      `ignored-count=${ignored}`,
+      `highest-severity=${highest}`,
+      '',
+    ].join('\n'),
+  );
 }
 
 /**
@@ -178,18 +227,44 @@ function buildFindingsTable(entries, showContext) {
 }
 
 /**
+ * Renders how many findings each ignore entry suppressed. Entries that matched
+ * nothing are listed too, so a mistyped field path is visible.
+ * @param {Array} ignored - Array of { label, count } from applyIgnoreList().
+ * @returns {string[]} Markdown lines, empty when no ignore list is configured.
+ */
+function buildIgnoredSection(ignored) {
+  if (ignored.length === 0) return [];
+  const total = ignored.reduce((sum, entry) => sum + entry.count, 0);
+  return [
+    '### 🔕 Ignored findings',
+    '',
+    `${total} finding(s) ignored by the \`ignore\` input of this workflow.`,
+    '',
+    '| Ignore entry | Findings ignored |',
+    '|--------------|------------------|',
+    ...ignored.map(({ label, count }) => `| \`${label}\` | ${count} |`),
+    '',
+  ];
+}
+
+/**
  * Builds the markdown summary content for the step summary or PR comment.
  * @param {Array} findings - Array of { path, results, value } finding objects.
  * @param {boolean} showContext - Whether to include per-finding context snippets.
+ * @param {Array} ignored - Array of { label, count } from applyIgnoreList().
  * @returns {string} Markdown summary.
  */
-function buildSummary(findings, showContext = true) {
+function buildSummary(findings, showContext = true, ignored = []) {
   if (findings.length === 0) {
+    const anyIgnored = ignored.some((entry) => entry.count > 0);
     return [
       '## 🛡️ Secure Action Inputs — Security Scan Results',
       '',
-      '✅ **No security threats detected in the GitHub Actions event payload.**',
+      anyIgnored
+        ? '✅ **No security threats left to report: all findings were ignored by configuration.**'
+        : '✅ **No security threats detected in the GitHub Actions event payload.**',
       '',
+      ...buildIgnoredSection(ignored),
     ].join('\n');
   }
 
@@ -200,9 +275,7 @@ function buildSummary(findings, showContext = true) {
       .filter((f) => f.results.length > 0);
   const blocking = split((r) => !isWarning(r));
   const warnings = split(isWarning);
-  const countOf = (entries) => entries.reduce((sum, f) => sum + f.results.length, 0);
-  const totalBlocking = countOf(blocking);
-  const totalWarnings = countOf(warnings);
+  const { blocking: totalBlocking, warnings: totalWarnings } = countFindings(findings);
   const foundTypes = new Set(findings.flatMap((f) => f.results.map((r) => r.type)));
 
   const lines = ['## 🛡️ Secure Action Inputs — Security Scan Results', ''];
@@ -229,6 +302,8 @@ function buildSummary(findings, showContext = true) {
       ...buildFindingsTable(warnings, showContext),
     );
   }
+
+  lines.push(...buildIgnoredSection(ignored));
 
   lines.push('### Attack Types Legend');
   lines.push('');
@@ -334,8 +409,9 @@ async function findExistingComment(owner, repo, issueNumber, marker, token) {
  * @param {Array} findings - Scan findings (may be empty for a clean re-scan).
  * @param {Object} eventData - Parsed GitHub event payload.
  * @param {boolean} showContext - Whether the comment should include context snippets.
+ * @param {Array} ignored - Array of { label, count } from applyIgnoreList().
  */
-async function postFindingsComment(findings, eventData, showContext) {
+async function postFindingsComment(findings, eventData, showContext, ignored) {
   const token = getInput('github-token');
   const repo = process.env.GITHUB_REPOSITORY;
 
@@ -359,7 +435,7 @@ async function postFindingsComment(findings, eventData, showContext) {
   const MARKER = '<!-- secure-action-inputs-scan -->';
 
   // Build the comment body. For a clean re-scan we still update an existing comment.
-  const commentBody = MARKER + '\n' + buildSummary(findings, showContext);
+  const commentBody = MARKER + '\n' + buildSummary(findings, showContext, ignored);
 
   // Enforce a safe maximum length for GitHub comments (65 536-char limit).
   const MAX_COMMENT_LENGTH = 60000;
@@ -417,9 +493,23 @@ async function postFindingsComment(findings, eventData, showContext) {
  * Main entry point for the GitHub Action.
  */
 async function run() {
+  let outputsSet = false;
   try {
     const showContext = getBooleanInput('show-context', true);
     const postComment = getBooleanInput('post-comment', true);
+
+    // Only the workflow input is used here, never the event payload: otherwise the
+    // author of a PR could switch off the checks for their own content.
+    const { entries: ignoreEntries, errors: ignoreErrors } = parseIgnoreList(
+      getInput('ignore'),
+      Object.keys(LEGEND),
+    );
+    for (const error of ignoreErrors) core.error(escapeCommand(error));
+    if (ignoreErrors.length > 0) {
+      core.setFailed(
+        `The ignore input has ${ignoreErrors.length} invalid line(s). The whole list is disregarded for this scan.`,
+      );
+    }
 
     const eventPath = process.env.GITHUB_EVENT_PATH;
 
@@ -444,9 +534,18 @@ async function run() {
 
     core.info('Scanning GitHub Actions event payload for attack vectors…');
 
-    const findings = scanValue(eventData);
+    const { findings, ignored } = applyIgnoreList(
+      scanValue(eventData),
+      ignoreErrors.length > 0 ? [] : ignoreEntries,
+    );
+    const { blocking: blockingCount, warnings: warningCount } = countFindings(findings);
+    const ignoredCount = ignored.reduce((sum, entry) => sum + entry.count, 0);
 
-    const summary = buildSummary(findings, showContext);
+    // Set the outputs before anything that can still fail.
+    setOutputs({ blocking: blockingCount, warnings: warningCount, ignored: ignoredCount });
+    outputsSet = true;
+
+    const summary = buildSummary(findings, showContext, ignored);
 
     const summaryFile = process.env.GITHUB_STEP_SUMMARY;
     if (summaryFile) {
@@ -455,24 +554,27 @@ async function run() {
 
     if (postComment) {
       // Post/update a comment even on a clean scan so existing findings comments are updated.
-      await postFindingsComment(findings, eventData, showContext);
+      await postFindingsComment(findings, eventData, showContext, ignored);
+    }
+
+    for (const { label, count } of ignored) {
+      core.info(`Ignore entry "${label}": ${count} finding(s) ignored.`);
     }
 
     if (findings.length === 0) {
-      core.info('Security scan complete: No threats detected.');
+      core.info(
+        ignoredCount > 0
+          ? `Security scan complete: all ${ignoredCount} finding(s) were ignored by configuration.`
+          : 'Security scan complete: No threats detected.',
+      );
     } else {
-      let blockingCount = 0;
-      let warningCount = 0;
-
       for (const finding of findings) {
         for (const result of finding.results) {
           const countNote = result.count ? ` (×${result.count})` : '';
           const message = `[${result.type}] ${finding.path}: ${truncate(result.description)}${countNote}`;
           if (result.severity === SEVERITY.WARNING) {
-            warningCount++;
             core.warning(message);
           } else {
-            blockingCount++;
             core.error(message);
           }
         }
@@ -492,6 +594,14 @@ async function run() {
     }
   } catch (error) {
     core.setFailed(`Action failed with unexpected error: ${error.message}`);
+  } finally {
+    if (!outputsSet) {
+      try {
+        setOutputs(null);
+      } catch (error) {
+        core.setFailed(`Could not write the action outputs: ${error.message}`);
+      }
+    }
   }
 }
 

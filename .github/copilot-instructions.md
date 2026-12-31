@@ -8,8 +8,10 @@ This is a GitHub Action (Node.js, zero runtime dependencies) that scans GitHub A
 
 - **`src/scanner.js`** — pure detection logic; exports `scanString`, `scanValue`, and individual `check*` functions.
 - **`src/main.js`** — action entry point; reads the event payload, calls the scanner, writes `$GITHUB_STEP_SUMMARY`, posts PR/issue comments, and sets the exit code.
+- **`src/ignore.js`** — parses the `ignore` input and filters findings. The list must only come from the workflow input, never from the event payload.
 - **`dist/index.js`** — bundled output (built with `@vercel/ncc`). **Always rebuild after editing `src/`.**
 - **`__tests__/scanner.test.js`** — Jest unit tests for the scanner.
+- **`__tests__/main.test.js`** — runs the action as a child process and checks outputs, summary and exit code.
 
 ## Conventions
 
@@ -25,7 +27,9 @@ This is a GitHub Action (Node.js, zero runtime dependencies) that scans GitHub A
 |---|---|
 | `GITHUB_EVENT_PATH` | Path to the JSON event payload |
 | `GITHUB_STEP_SUMMARY` | Path to write Job Summary Markdown |
+| `GITHUB_OUTPUT` | Path to write the outputs; numbers and fixed words only, never event content |
 | `GITHUB_REPOSITORY` | `owner/repo` for API calls |
 | `INPUT_SHOW-CONTEXT` | Boolean: show context snippets |
 | `INPUT_POST-COMMENT` | Boolean: post PR/issue comment |
 | `INPUT_GITHUB-TOKEN` | Token for GitHub API calls |
+| `INPUT_IGNORE` | Ignore list, one entry per line |
