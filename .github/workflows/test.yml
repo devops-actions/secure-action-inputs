@@ -1,0 +1,37 @@
+name: Test
+
+# No paths filter: a required check that is skipped blocks the pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@v2.24.1
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24 # same major version as runs.using in action.yml
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The tests also run against the committed bundle in dist.
+      - name: Run unit tests
+        run: npm test
