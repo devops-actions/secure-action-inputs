@@ -116,6 +116,44 @@ describe.each(['src/main.js', 'dist/index.js'])('%s', (entry) => {
     });
   });
 
+  describe('workflow commands', () => {
+    // The runner reads a command from any line that starts with "::".
+    const commands = (stdout) => stdout.split(/\r\n|\r|\n/).filter((l) => l.trim().startsWith('::'));
+    const KEY = 'x\n::warning title=injected::a\r::notice::b\r\n::error::c 100%0A';
+    const ESCAPED = 'x%0A::warning title=injected::a%0D::notice::b%0D%0A::error::c 100%250A';
+
+    test('a crafted field name cannot add a command to an error line', () => {
+      const r = runAction({ client_payload: { [KEY]: '$(whoami)' } });
+      expect(r.status).toBe(1);
+      expect(commands(r.stdout)).toEqual([
+        expect.stringContaining(`::error::[shell_injection] client_payload.${ESCAPED}: `),
+        expect.stringContaining('::error::Security scan failed: 1 blocking'),
+      ]);
+    });
+
+    test('a crafted field name cannot add a command to a warning line', () => {
+      const r = runAction({ [KEY]: { body: 'see ../pkg' } });
+      expect(r.status).toBe(0);
+      expect(commands(r.stdout)).toEqual([
+        expect.stringContaining(`::warning::[path_traversal] ${ESCAPED}.body: `),
+      ]);
+    });
+
+    test('an unparsable payload cannot add a command through the parse error', () => {
+      const r = runAction('{x\n::warning::injected\n');
+      expect(r.status).toBe(1);
+      expect(commands(r.stdout)).toEqual([
+        expect.stringContaining('::error::Failed to parse event payload: '),
+      ]);
+    });
+
+    test('an invalid ignore entry is escaped once', () => {
+      const r = runAction(CLEAN, { ignore: 'rule:100%' });
+      expect(r.stdout).toContain('unknown rule "100%25"');
+      expect(r.stdout).not.toContain('%2525');
+    });
+  });
+
   describe('ignore input', () => {
     test('empty value changes nothing', () => {
       const without = runAction(BLOCKING);

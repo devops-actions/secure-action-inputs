@@ -6,15 +6,26 @@ const { scanValue, scanString, SEVERITY } = require('./scanner');
 const { parseIgnoreList, applyIgnoreList } = require('./ignore');
 
 /**
+ * Escapes a message for use in a workflow command, so it stays on one line and
+ * cannot start another command.
+ * @param {string} text - The message.
+ * @returns {string}
+ */
+function escapeCommand(text) {
+  return text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+}
+
+/**
  * GitHub Actions workflow commands implemented without external dependencies.
+ * Messages can hold event content (such as field names), so they are always escaped.
  * See: https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/workflow-commands-for-github-actions
  */
 const core = {
   info: (msg) => process.stdout.write(`${msg}\n`),
-  warning: (msg) => process.stdout.write(`::warning::${msg}\n`),
-  error: (msg) => process.stdout.write(`::error::${msg}\n`),
+  warning: (msg) => process.stdout.write(`::warning::${escapeCommand(msg)}\n`),
+  error: (msg) => process.stdout.write(`::error::${escapeCommand(msg)}\n`),
   setFailed: (msg) => {
-    process.stdout.write(`::error::${msg}\n`);
+    process.stdout.write(`::error::${escapeCommand(msg)}\n`);
     process.exitCode = 1;
   },
 };
@@ -43,16 +54,6 @@ function getBooleanInput(name, defaultValue = false) {
 function getInput(name, defaultValue = '') {
   const envName = `INPUT_${name.replace(/ /g, '_').toUpperCase()}`;
   return (process.env[envName] || defaultValue).trim();
-}
-
-/**
- * Escapes a message for use in a workflow command, so it stays on one line and
- * cannot start another command.
- * @param {string} text - The message.
- * @returns {string}
- */
-function escapeCommand(text) {
-  return text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 }
 
 /**
@@ -504,7 +505,7 @@ async function run() {
       getInput('ignore'),
       Object.keys(LEGEND),
     );
-    for (const error of ignoreErrors) core.error(escapeCommand(error));
+    for (const error of ignoreErrors) core.error(error);
     if (ignoreErrors.length > 0) {
       core.setFailed(
         `The ignore input has ${ignoreErrors.length} invalid line(s). The whole list is disregarded for this scan.`,
