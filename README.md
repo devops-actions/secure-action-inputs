@@ -49,7 +49,7 @@ jobs:
       pull-requests: write   # required for post-comment
     steps:
       - name: Scan event payload for attack vectors
-        uses: devops-actions/secure-action-inputs@v2.1.0
+        uses: devops-actions/secure-action-inputs@v2.1.1
 ```
 
 ### Inputs
@@ -78,7 +78,7 @@ The outputs are also set when the step fails. They only contain numbers and thes
 ```yaml
       - name: Scan event payload for attack vectors
         id: scan
-        uses: devops-actions/secure-action-inputs@v2.1.0
+        uses: devops-actions/secure-action-inputs@v2.1.1
 
       - name: Report the result
         if: always()
@@ -94,7 +94,7 @@ Available from v2.1.0. Use the `ignore` input for known false positives. Nothing
 
 ```yaml
       - name: Scan event payload for attack vectors
-        uses: devops-actions/secure-action-inputs@v2.1.0
+        uses: devops-actions/secure-action-inputs@v2.1.1
         with:
           ignore: |
             # one rule in one field (preferred, as it is the narrowest)
@@ -123,7 +123,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Scan event payload for attack vectors
-        uses: devops-actions/secure-action-inputs@v2.1.0
+        uses: devops-actions/secure-action-inputs@v2.1.1
 
       - name: Checkout
         uses: actions/checkout@v4
