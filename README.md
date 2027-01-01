@@ -49,7 +49,7 @@ jobs:
       pull-requests: write   # required for post-comment
     steps:
       - name: Scan event payload for attack vectors
-        uses: devops-actions/secure-action-inputs@v2.0.1
+        uses: devops-actions/secure-action-inputs@v2.1.0
 ```
 
 ### Inputs
@@ -59,11 +59,11 @@ jobs:
 | `show-context` | `true` | Show a collapsible context snippet for each finding — the surrounding lines where the issue was detected, with the matched line highlighted. Set to `false` to show only the finding summary table. |
 | `post-comment` | `true` | Post (or update) a scan-results comment on the pull request or issue that triggered the workflow. The action checks for write access first and silently skips if unavailable. Set to `false` to disable. |
 | `github-token` | `${{ github.token }}` | Token used to post the comment. Must have `issues: write` and `pull-requests: write` permissions for the comment feature to work. |
-| `ignore` | _(empty)_ | Findings to ignore, one entry per line. See [Ignoring findings](#ignoring-findings). Needs the next release after v2.0.1. |
+| `ignore` | _(empty)_ | Findings to ignore, one entry per line. See [Ignoring findings](#ignoring-findings). Available from v2.1.0. |
 
 ### Outputs
 
-The outputs are not in v2.0.1; they need the next release.
+The outputs are available from v2.1.0.
 
 | Output | Description |
 |--------|-------------|
@@ -78,7 +78,7 @@ The outputs are also set when the step fails. They only contain numbers and thes
 ```yaml
       - name: Scan event payload for attack vectors
         id: scan
-        uses: devops-actions/secure-action-inputs@v2.0.1 # change to the next release
+        uses: devops-actions/secure-action-inputs@v2.1.0
 
       - name: Report the result
         if: always()
@@ -90,11 +90,11 @@ The outputs are also set when the step fails. They only contain numbers and thes
 
 ### Ignoring findings
 
-This needs the next release after v2.0.1. Use the `ignore` input for known false positives. Nothing is ignored by default.
+Available from v2.1.0. Use the `ignore` input for known false positives. Nothing is ignored by default.
 
 ```yaml
       - name: Scan event payload for attack vectors
-        uses: devops-actions/secure-action-inputs@v2.0.1 # change to the next release
+        uses: devops-actions/secure-action-inputs@v2.1.0
         with:
           ignore: |
             # one rule in one field (preferred, as it is the narrowest)
@@ -123,7 +123,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Scan event payload for attack vectors
-        uses: devops-actions/secure-action-inputs@v2.0.1
+        uses: devops-actions/secure-action-inputs@v2.1.0
 
       - name: Checkout
         uses: actions/checkout@v4
